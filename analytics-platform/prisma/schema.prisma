@@ -1,0 +1,192 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  MEMBER
+  VIEWER
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  role          Role      @default(MEMBER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  teams         TeamMember[]
+  apiKeys       ApiKey[]
+}
+
+model Team {
+  id          String       @id @default(uuid())
+  name        String
+  slug        String       @unique
+  plan        String       @default("free") // free, pro, enterprise
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  members     TeamMember[]
+  sources     DataSource[]
+  datasets    Dataset[]
+  dashboards  Dashboard[]
+  alerts      Alert[]
+  webhooks    Webhook[]
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  teamId    String
+  userId    String
+  role      Role     @default(MEMBER)
+  createdAt DateTime @default(now())
+
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+model DataSource {
+  id          String   @id @default(uuid())
+  teamId      String
+  name        String
+  type        String   // postgres, mysql, clickhouse, bigquery, csv
+  config      Json     // Encrypted connection details
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  datasets    Dataset[]
+}
+
+model Dataset {
+  id           String     @id @default(uuid())
+  teamId       String
+  dataSourceId String?
+  name         String
+  tableName    String
+  schema       Json
+  rowCount     Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  team         Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  dataSource   DataSource? @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  queries      Query[]
+}
+
+model Query {
+  id        String   @id @default(uuid())
+  datasetId String
+  name      String
+  rawSql    String
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dataset   Dataset  @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  charts    Chart[]
+}
+
+model Chart {
+  id        String   @id @default(uuid())
+  queryId   String
+  name      String
+  type      String   // bar, line, pie, table, scatter
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  query     Query    @relation(fields: [queryId], references: [id], onDelete: Cascade)
+  dashboardItems DashboardItem[]
+}
+
+model Dashboard {
+  id          String   @id @default(uuid())
+  teamId      String
+  name        String
+  description String?
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  items       DashboardItem[]
+  reports     Report[]
+}
+
+model DashboardItem {
+  id          String    @id @default(uuid())
+  dashboardId String
+  chartId     String
+  layout      Json      // grid layout coordinates
+  createdAt   DateTime  @default(now())
+
+  dashboard   Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  chart       Chart     @relation(fields: [chartId], references: [id], onDelete: Cascade)
+}
+
+model Report {
+  id          String    @id @default(uuid())
+  dashboardId String
+  name        String
+  format      String    // pdf, csv, xlsx
+  schedule    String?   // cron expression, e.g., "0 9 * * 1" (Every Monday)
+  recipients  String[]  // Array of emails
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  dashboard   Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+}
+
+model Alert {
+  id        String   @id @default(uuid())
+  teamId    String
+  name      String
+  metric    String   // Row count, custom threshold, value change
+  condition String   // greater_than, less_than, equals
+  value     Float
+  channel   String   // email, webhook, slack
+  target    String   // Webhook URL or Email address
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  keyPrefix String   // e.g. "ih_live_"
+  keyHash   String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Webhook {
+  id        String   @id @default(uuid())
+  teamId    String
+  name      String
+  url       String
+  secret    String
+  events    String[] // e.g. ["query.run", "alert.trigger"]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+}
